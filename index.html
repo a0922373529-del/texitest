@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>個人計程車管理系統 Pro</title>
+    <style>
+        :root { --neon-green: #00ff41; --dark-bg: #0a0a0a; --card-bg: #1a1a1a; --gray-text: #888; }
+        body { font-family: 'PingFang TC', sans-serif; background: var(--dark-bg); color: white; margin: 0; padding: 0; }
+        .page { display: none; padding: 20px; min-height: 100vh; box-sizing: border-box; }
+        .page.active { display: block; }
+
+        /* UI 元件 */
+        .btn { border: none; border-radius: 12px; font-weight: bold; cursor: pointer; text-align: center; }
+        .btn-primary { background: var(--neon-green); color: black; width: 100%; padding: 20px; font-size: 1.4em; }
+        .btn-icon { background: #333; color: white; padding: 10px; border-radius: 50%; width: 45px; height: 45px; display: flex; align-items: center; justify-content: center; }
+
+        /* 儀表板卡片 */
+        .summary-card { background: var(--card-bg); border-radius: 15px; padding: 20px; border-left: 5px solid var(--neon-green); margin-bottom: 20px; }
+        
+        /* 跳表器主畫面 */
+        .meter-box { background: #000; border: 2px solid #333; border-radius: 20px; padding: 25px; text-align: center; margin-bottom: 15px; position: relative; }
+        #totalFare { font-size: 4.5rem; color: var(--neon-green); margin: 10px 0; font-family: 'Courier New', monospace; }
+        .status-light { position: absolute; top: 15px; right: 15px; font-size: 0.7em; padding: 4px 8px; border-radius: 4px; }
+        .light-waiting { background: #d32f2f; color: white; }
+        .light-driving { background: #2e7d32; color: white; }
+        
+        .meter-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; color: var(--gray-text); font-size: 0.85em; margin-top: 15px; border-top: 1px solid #222; padding-top: 15px; }
+        .val { color: white; font-weight: bold; font-size: 1.1em; display: block; }
+
+        /* 設定頁面樣式 */
+        .config-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; background: #222; padding: 12px; border-radius: 8px; font-size: 0.9em; }
+        input { background: #000; color: var(--neon-green); border: 1px solid #444; padding: 8px; width: 70px; text-align: center; border-radius: 5px; }
+        .history-item { display: flex; justify-content: space-between; padding: 12px; background: #151515; margin-bottom: 8px; border-radius: 8px; font-size: 0.85em; }
+    </style>
+</head>
+<body>
+
+<div id="page-home" class="page active">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <h2 style="margin:0">計程車小幫手</h2>
+        <button class="btn-icon" onclick="switchPage('page-settings')">⚙️</button>
+    </div>
+
+    <div class="summary-card">
+        <div style="color:var(--gray-text); font-size:0.9em;">今日累計營業額</div>
+        <div id="home-today-total" style="font-size:2em; font-weight:bold;">$0</div>
+        <div id="home-today-count" style="font-size:0.8em; color:#555; margin-top:5px;">今日 0 趟</div>
+    </div>
+
+    <button class="btn btn-primary" style="margin-top: 40px;" onclick="startNewTrip()">開始載客</button>
+</div>
+
+<div id="page-meter" class="page">
+    <div class="meter-box">
+        <div id="trip-mode" class="status-light light-driving">行駛中</div>
+        <div style="font-size: 0.8em; color: #444;">FARE TWD</div>
+        <div id="totalFare">$0</div>
+        
+        <div class="meter-stats">
+            <div>里程 (km)<span id="m-dist" class="val">0.00</span></div>
+            <div>待機 (s)<span id="m-wait" class="val">0</span></div>
+            <div>時速 (km/h)<span id="m-speed" class="val">0</span></div>
+        </div>
+        <div id="gps-accuracy" style="font-size: 0.6em; color: #444; margin-top: 10px;">GPS 訊號搜尋中...</div>
+    </div>
+
+    <button class="btn btn-primary" style="background: #ff4757; color: white;" onclick="finishTrip()">抵達目的地 (結算)</button>
+    <button class="btn" style="background:transparent; color:#555; width:100%; margin-top:15px;" onclick="cancelTrip()">取消行程</button>
+</div>
+
+<div id="page-settings" class="page">
+    <div style="display: flex; align-items: center; margin-bottom: 20px;">
+        <button class="btn-icon" onclick="switchPage('page-home')">✕</button>
+        <h3 style="margin: 0 0 0 15px;">設定與紀錄</h3>
+    </div>
+
+    <div style="color:var(--neon-green); font-size:0.9em; margin-bottom:10px;">費率自訂</div>
+    <div class="config-row">起跳金額 (元)<input type="number" id="cfg-baseF" value="85"></div>
+    <div class="config-row">起跳里程 (km)<input type="number" id="cfg-baseD" value="1.25" step="0.1"></div>
+    <div class="config-row">續跳里程 / 金額<div style="display:flex;gap:5px;"><input type="number" id="cfg-stepD" value="0.2">/<input type="number" id="cfg-stepF" value="5"></div></div>
+    <div class="config-row">待機秒數 / 金額<div style="display:flex;gap:5px;"><input type="number" id="cfg-waitS" value="60">/<input type="number" id="cfg-waitM" value="5"></div></div>
+    <button class="btn" style="background:#333; color:white; width:100%; padding:12px; margin-bottom:30px;" onclick="saveSettings()">儲存設定</button>
+
+    <div style="color:var(--neon-green); font-size:0.9em; margin-bottom:10px;">歷史紀錄</div>
+    <div id="history-list"></div>
+</div>
+
+<script>
+let logs = JSON.parse(localStorage.getItem('taxi_logs')) || [];
+let settings = JSON.parse(localStorage.getItem('taxi_settings')) || {
+    baseF: 85, baseD: 1.25, stepD: 0.2, stepF: 5, waitS: 60, waitM: 5
+};
+
+let isRunning = false, watchID, timer, totalD = 0, waitS = 0, lastPos = null, lastTime = null, currentKmh = 0;
+
+function init() {
+    document.getElementById('cfg-baseF').value = settings.baseF;
+    document.getElementById('cfg-baseD').value = settings.baseD;
+    document.getElementById('cfg-stepD').value = settings.stepD;
+    document.getElementById('cfg-stepF').value = settings.stepF;
+    document.getElementById('cfg-waitS').value = settings.waitS;
+    document.getElementById('cfg-waitM').value = settings.waitM;
+    updateDashboardUI();
+}
+
+function switchPage(id) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    if(id === 'page-home') updateDashboardUI();
+}
+
+// --- 核心更新邏輯 ---
+function startNewTrip() {
+    switchPage('page-meter');
+    totalD = 0; waitS = 0; lastPos = null; lastTime = null; currentKmh = 0;
+    
+    // 強制啟動高精度 GPS
+    if (navigator.geolocation) {
+        watchID = navigator.geolocation.watchPosition(pos => {
+            const { latitude, longitude, accuracy } = pos.coords;
+            const now = Date.now();
+            
+            // 顯示訊號精度 (越小越準，通常 5-15m 為佳)
+            document.getElementById('gps-accuracy').innerText = `GPS 訊號精度: ${accuracy.toFixed(1)} 公尺`;
+
+            if (lastPos) {
+                const distChange = calcDist(lastPos.lat, lastPos.lon, latitude, longitude);
+                const timeChange = (now - lastTime) / 1000; // 秒
+
+                // 如果移動超過 3 公尺 (調低閾值)
+                if (distChange > 0.003) {
+                    totalD += distChange;
+                    // 手動計算時速，避免手機 API 回傳 null
+                    currentKmh = (distChange / timeChange) * 3600;
+                } else {
+                    currentKmh = 0;
+                }
+            }
+            lastPos = { lat: latitude, lon: longitude };
+            lastTime = now;
+            
+            document.getElementById('m-speed').innerText = Math.round(currentKmh);
+            refreshMeter();
+        }, err => {
+            document.getElementById('gps-accuracy').innerText = "錯誤: " + err.message;
+        }, { enableHighAccuracy: true, maximumAge: 0, timeout: 5000 });
+    }
+
+    // 每秒邏輯：判定要加里程錢還是待機錢
+    timer = setInterval(() => {
+        // 如果時速低於 5 km/h，累加待機時間
+        if (currentKmh < 5) {
+            waitS++;
+            document.getElementById('trip-mode').innerText = "延滯計費中";
+            document.getElementById('trip-mode').className = "status-light light-waiting";
+        } else {
+            document.getElementById('trip-mode').innerText = "行駛中";
+            document.getElementById('trip-mode').className = "status-light light-driving";
+        }
+        refreshMeter();
+    }, 1000);
+}
+
+function refreshMeter() {
+    let fare = settings.baseF;
+    // 里程計費 (超過起跳里程才開始算)
+    if (totalD > settings.baseD) {
+        fare += Math.floor((totalD - settings.baseD) / settings.stepD) * settings.stepF;
+    }
+    // 待機計費
+    fare += Math.floor(waitS / settings.waitS) * settings.waitM;
+
+    document.getElementById('totalFare').innerText = "$" + Math.round(fare);
+    document.getElementById('m-dist').innerText = totalD.toFixed(2);
+    document.getElementById('m-wait').innerText = waitS;
+}
+
+// --- 輔助功能 ---
+function calcDist(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function finishTrip() {
+    const fare = parseInt(document.getElementById('totalFare').innerText.replace('$', ''));
+    const now = new Date();
+    logs.unshift({
+        date: now.toLocaleDateString(),
+        time: now.getHours() + ":" + (now.getMinutes()<10?'0':'') + now.getMinutes(),
+        fare: fare, dist: totalD.toFixed(2)
+    });
+    localStorage.setItem('taxi_logs', JSON.stringify(logs));
+    stopHardware();
+    alert(`結算完成！收費 $${fare}`);
+    switchPage('page-home');
+}
+
+function stopHardware() {
+    navigator.geolocation.clearWatch(watchID);
+    clearInterval(timer);
+}
+
+function cancelTrip() {
+    if(confirm("確定取消？")) { stopHardware(); switchPage('page-home'); }
+}
+
+function updateDashboardUI() {
+    const today = new Date().toLocaleDateString();
+    let sum = 0, count = 0, html = "";
+    logs.forEach(l => {
+        if(l.date === today) { sum += l.fare; count++; }
+        html += `<div class="history-item"><span>${l.date} ${l.time}</span><span>${l.dist}km</span><span style="color:var(--neon-green)">$${l.fare}</span></div>`;
+    });
+    document.getElementById('home-today-total').innerText = `$${sum}`;
+    document.getElementById('home-today-count').innerText = `今日 ${count} 趟`;
+    document.getElementById('history-list').innerHTML = html || '<p style="text-align:center;color:#444;">無紀錄</p>';
+}
+
+function saveSettings() {
+    settings = {
+        baseF: +document.getElementById('cfg-baseF').value,
+        baseD: +document.getElementById('cfg-baseD').value,
+        stepD: +document.getElementById('cfg-stepD').value,
+        stepF: +document.getElementById('cfg-stepF').value,
+        waitS: +document.getElementById('cfg-waitS').value,
+        waitM: +document.getElementById('cfg-waitM').value
+    };
+    localStorage.setItem('taxi_settings', JSON.stringify(settings));
+    alert("儲存成功！");
+}
+
+init();
+</script>
+</body>
+</html>
